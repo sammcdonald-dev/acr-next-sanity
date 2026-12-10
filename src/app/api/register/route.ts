@@ -3,15 +3,18 @@ import * as v from 'valibot';
 import { clientEnv } from '@/env/clientEnv';
 import { serverEnv } from '@/env/serverEnv';
 import { client } from '@/lib/sanity/client/client';
-import { getTermCancelAtUnix } from '@/lib/subscriptionTerm';
+import { describeTerm, getTermCancelAtUnix } from '@/lib/subscriptionTerm';
 import { verifyTurnstile } from '@/lib/turnstile';
 
 const productQuery = /* groq */ `
   *[_type == "product" && _id == $productId][0]{
     _id,
+    name,
     stripePriceId,
     stripeMode,
     maxSpots,
+    termLabel,
+    termStartDate,
     termEndDate,
     "registrationCount": count(*[_type == "registration" && references(^._id) && status in ["pending", "confirmed"]])
   }
@@ -20,18 +23,51 @@ const productQuery = /* groq */ `
 const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100));
 const email = v.pipe(v.string(), v.trim(), v.email(), v.maxLength(254));
 const phone = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(30));
+// Student contact details are optional: blank or missing is accepted, but a
+// filled-in email still has to be valid.
+const optionalEmail = v.optional(
+  v.union([v.pipe(v.string(), v.trim(), v.empty()), email])
+);
+const optionalPhone = v.optional(v.pipe(v.string(), v.trim(), v.maxLength(30)));
 
 const RegistrationSchema = v.object({
   productId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
   student: v.object({
     firstName: name,
     lastName: name,
-    email,
-    phone,
+    email: optionalEmail,
+    phone: optionalPhone,
     age: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100)),
   }),
   parent: v.object({ firstName: name, lastName: name, email, phone }),
 });
+
+/**
+ * Term details that ride along with a registration: shown to families on the
+ * Checkout page, in the Customer Portal and on invoices, and snapshotted on
+ * the registration (products are reused each semester, so the product's
+ * current term won't describe older registrations).
+ */
+function buildTermFields(product: {
+  name: string | null;
+  termLabel: string | null;
+  termStartDate: string | null;
+  termEndDate: string | null;
+}) {
+  const term = product.termLabel?.trim() || undefined;
+  // e.g. "Spring 2027 · Jan 12, 2027 – May 15, 2027", above the pay button.
+  const summary = describeTerm(product);
+  // e.g. "Acting II (Ages 11-14) — Spring 2027".
+  const description = term && product.name ? `${product.name} — ${term}` : term;
+
+  const tag: Record<string, string> = term ? { term } : {};
+
+  return {
+    tag,
+    checkout: summary ? { custom_text: { submit: { message: summary } } } : {},
+    subscription: description ? { description } : {},
+  };
+}
 
 export async function POST(req: Request) {
   const stripe = new Stripe(serverEnv.STRIPE_SECRET_KEY);
@@ -72,9 +108,12 @@ export async function POST(req: Request) {
 
   const product = await readClient.fetch<{
     _id: string;
+    name: string | null;
     stripePriceId: string;
     stripeMode: 'payment' | 'subscription';
     maxSpots: number | null;
+    termLabel: string | null;
+    termStartDate: string | null;
     termEndDate: string | null;
     registrationCount: number;
   } | null>(productQuery, { productId });
@@ -102,18 +141,22 @@ export async function POST(req: Request) {
     }
   }
 
+  const termFields = buildTermFields(product);
+
   const registration = await writeClient.create({
     _type: 'registration',
     studentFirstName: student.firstName,
     studentLastName: student.lastName,
-    studentEmail: student.email,
-    studentPhone: student.phone,
+    // Left off entirely when blank, so Studio shows them as empty.
+    ...(student.email ? { studentEmail: student.email } : {}),
+    ...(student.phone ? { studentPhone: student.phone } : {}),
     studentAge: student.age,
     parentFirstName: parent.firstName,
     parentLastName: parent.lastName,
     parentEmail: parent.email,
     parentPhone: parent.phone,
     product: { _type: 'reference', _ref: productId },
+    ...termFields.tag,
     status: 'pending',
     submittedAt: new Date().toISOString(),
   });
@@ -133,12 +176,18 @@ export async function POST(req: Request) {
     metadata: {
       registrationId: registration._id,
       ...(termCancelAtUnix && { termCancelAtUnix: String(termCancelAtUnix) }),
+      ...termFields.tag,
     },
+    ...termFields.checkout,
     success_url: `${baseUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${baseUrl}/checkout/cancel`,
     ...(product.stripeMode === 'subscription' && {
       subscription_data: {
-        metadata: { registrationId: registration._id },
+        metadata: {
+          registrationId: registration._id,
+          ...termFields.tag,
+        },
+        ...termFields.subscription,
       },
     }),
   });

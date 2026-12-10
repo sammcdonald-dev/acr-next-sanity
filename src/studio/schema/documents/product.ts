@@ -54,6 +54,13 @@ export default defineType({
       validation: (Rule) => Rule.required(),
     }),
     defineField({
+      name: 'termLabel',
+      title: 'Term',
+      type: 'string',
+      description:
+        'Shown to families on the registration form and the Stripe checkout page, e.g. "Spring 2027". Update this each semester.',
+    }),
+    defineField({
       name: 'termStartDate',
       title: 'Term Start Date',
       type: 'date',
@@ -93,8 +100,16 @@ export default defineType({
   preview: {
     select: {
       title: 'name',
-      subtitle: 'stripePriceId',
+      term: 'termLabel',
+      priceId: 'stripePriceId',
       media: 'image',
+    },
+    prepare({ title, term, priceId, media }) {
+      return {
+        title,
+        subtitle: [term, priceId].filter(Boolean).join(' · '),
+        media,
+      };
     },
   },
 });

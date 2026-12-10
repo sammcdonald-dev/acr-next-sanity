@@ -3,6 +3,7 @@
 import type { TurnstileInstance } from '@marsidev/react-turnstile';
 import { type FormEvent, useRef, useState } from 'react';
 import { clientEnv } from '@/env/clientEnv';
+import { formatTermDate } from '@/lib/subscriptionTerm';
 import TurnstileWidget from './TurnstileWidget';
 
 type Product = {
@@ -11,16 +12,19 @@ type Product = {
   description: string | null;
   stripeMode: 'payment' | 'subscription' | null;
   spotsRemaining: number | null;
+  termLabel?: string | null;
   termEndDate: string | null;
 };
 
-function formatTermEndDate(termEndDate: string): string {
-  return new Date(`${termEndDate}T00:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+/** e.g. " — Spring 2027, monthly through May 15, 2027" */
+function describeOptionTerm(p: Product): string {
+  const term = p.termLabel?.trim();
+  const billing =
+    p.stripeMode === 'subscription' && p.termEndDate
+      ? `monthly through ${formatTermDate(p.termEndDate)}`
+      : undefined;
+  const parts = [term, billing].filter(Boolean);
+  return parts.length > 0 ? ` — ${parts.join(', ')}` : '';
 }
 
 type Props = {
@@ -149,9 +153,7 @@ export default function RegistrationForm({
                 {p.spotsRemaining !== null
                   ? ` (${p.spotsRemaining} spot${p.spotsRemaining === 1 ? '' : 's'} left)`
                   : ''}
-                {p.stripeMode === 'subscription' && p.termEndDate
-                  ? ` — monthly through ${formatTermEndDate(p.termEndDate)}`
-                  : ''}
+                {describeOptionTerm(p)}
               </option>
             ))}
           </select>
@@ -184,7 +186,6 @@ export default function RegistrationForm({
             type="email"
             value={form.studentEmail}
             onChange={set('studentEmail')}
-            required
           />
           <Field
             label="Phone"
@@ -192,7 +193,6 @@ export default function RegistrationForm({
             type="tel"
             value={form.studentPhone}
             onChange={set('studentPhone')}
-            required
           />
           <Field
             label="Age"

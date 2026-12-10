@@ -9,7 +9,7 @@
     "ignoreUnknown": false,
     "includes": [
       "**",
-      "!sanity.types.ts",
+      "!**/sanity.types.ts",
       "!**/.next/**",
       "!**/node_modules/**",
       "!**/dist/**",

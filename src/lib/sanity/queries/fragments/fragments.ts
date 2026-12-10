@@ -297,6 +297,7 @@ const productWithSpotsFragment = /* groq */ `
   name,
   description,
   stripeMode,
+  termLabel,
   termStartDate,
   termEndDate,
   "spotsRemaining": select(

@@ -21,3 +21,37 @@ export function getTermCancelAtUnix(
 
   return Math.floor(cancelAt.getTime() / 1000);
 }
+
+/** Formats a YYYY-MM-DD date as e.g. "Jan 12, 2027" (no time zone shift). */
+export function formatTermDate(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/**
+ * Builds the line families see on the Stripe Checkout page, e.g.
+ * "Spring 2027 · Jan 12, 2027 – May 15, 2027". Returns undefined when the product
+ * has no term label and no end date, so Checkout shows nothing extra.
+ */
+export function describeTerm(term: {
+  termLabel?: string | null;
+  termStartDate?: string | null;
+  termEndDate?: string | null;
+}): string | undefined {
+  const label = term.termLabel?.trim();
+  const { termStartDate, termEndDate } = term;
+
+  let dates: string | undefined;
+  if (termStartDate && termEndDate) {
+    dates = `${formatTermDate(termStartDate)} – ${formatTermDate(termEndDate)}`;
+  } else if (termEndDate) {
+    dates = `through ${formatTermDate(termEndDate)}`;
+  }
+
+  const parts = [label, dates].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}

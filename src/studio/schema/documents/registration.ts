@@ -69,6 +69,13 @@ export default defineType({
       readOnly: true,
     }),
     defineField({
+      name: 'term',
+      title: 'Term',
+      type: 'string',
+      description: 'The product’s term when this family registered.',
+      readOnly: true,
+    }),
+    defineField({
       name: 'status',
       title: 'Status',
       type: 'string',
@@ -127,14 +134,18 @@ export default defineType({
       first: 'studentFirstName',
       last: 'studentLastName',
       product: 'product.name',
+      term: 'term',
       status: 'status',
     },
-    prepare({ first, last, product, status }) {
+    prepare({ first, last, product, term, status }) {
       const statusEmoji =
         status === 'confirmed' ? '✓' : status === 'cancelled' ? '✗' : '…';
+      const productLabel = [product ?? 'No product', term]
+        .filter(Boolean)
+        .join(', ');
       return {
         title: `${first ?? ''} ${last ?? ''}`.trim() || 'Unknown',
-        subtitle: `${product ?? 'No product'} — ${statusEmoji} ${status}`,
+        subtitle: `${productLabel} — ${statusEmoji} ${status}`,
         media: UsersIcon,
       };
     },
